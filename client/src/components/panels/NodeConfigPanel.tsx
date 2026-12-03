@@ -77,6 +77,32 @@ function getSchemaType(parameter: ApiParameterConfig): string | undefined {
     return undefined;
 }
 
+function getRequestBodyExample(requestBody: unknown): string {
+    if (!requestBody || typeof requestBody !== "object") {
+        return "{}";
+    }
+    
+    const body = requestBody as {
+        content?: Record<string, {
+            example?: unknown,
+            schema?: {
+                example?: unknown,
+            };
+        }>;
+    };
+
+    const contentType = Object.keys(body.content ?? {})[0];
+    const content = contentType ? body.content?.[contentType] : undefined;
+
+    const example = content?.example ?? content?.schema?.example;
+
+    if (example !== undefined) {
+        return JSON.stringify(example, null, 2);
+    }
+
+    return "{}";
+}
+
 function NodeConfigPanel({
     node,
     onUpdate,
@@ -301,7 +327,21 @@ function NodeConfigPanel({
             {endpoint?.requestBody !== undefined && (
                 <div className="config-section">
                     <h3>Request Body</h3>
-                    <pre>{formatJson(endpoint.requestBody)}</pre>
+                    <textarea
+                        value={
+                            data.requestBodyValue !== undefined
+                                ? data.requestBodyValue 
+                                : getRequestBodyExample(endpoint.requestBody)
+                        }
+                        onChange={(event) =>
+                            onUpdate(node.id, {
+                                requestBodyValue: event.target.value,
+                            })
+                        }
+                        rows={10}
+                        spellCheck={false}
+                        placeholder="Enter JSON request body..."
+                    />
                 </div>
             )}
 
