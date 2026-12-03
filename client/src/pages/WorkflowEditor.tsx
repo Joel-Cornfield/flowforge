@@ -357,8 +357,8 @@ function WorkflowEditor() {
 
         setWorkflows(savedWorkflows);
 
-        const workflowToLoad = initialSnapshot
-          ? initialSnapshot.workflowId
+        const workflowToLoad = initialSnapshot?.hasActiveWorkspace
+          ? null
           : savedWorkflows[0]?.id ?? null;
 
         if (workflowToLoad) {
