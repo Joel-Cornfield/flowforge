@@ -1012,3 +1012,6 @@ button {
     color: #fca5a5 !important;
     font-size: 0.75rem;
 }
+
+.required-marker { color: #dc2626; }
+.required-badge  { color: #dc2626; font-weight: 600; }

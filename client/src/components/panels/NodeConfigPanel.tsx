@@ -1,5 +1,5 @@
 import type { Node } from "@xyflow/react";
-import type { WorkflowNodeData, ApiParameterConfig } from "../nodes/WorkflowNodes";
+import type { WorkflowNodeData, ApiParameterConfig, ApiParameterValue } from "../nodes/WorkflowNodes";
 
 type NodeConfigPanelProps = {
     node: Node<WorkflowNodeData> | null;
@@ -38,6 +38,45 @@ function getParameterExample(parameter: ApiParameterConfig) {
     return undefined;
 }
 
+function getParameterValue(parameterValues: ApiParameterValue[] | undefined, parameter: ApiParameterConfig): string {
+    const exisitingValue = parameterValues?.find(
+        (item) => 
+            item.name === parameter.name && 
+            item.in === parameter.in
+    )?.value ?? "";
+
+    return exisitingValue;
+}
+
+function setParameterValue(parameterValues: ApiParameterValue[] | undefined, parameter: ApiParameterConfig, value: string): ApiParameterValue[] {
+    const current = parameterValues ?? [];
+
+    const isMatch = (item: ApiParameterValue) => item.name === parameter.name && item.in === parameter.in;
+
+    // 1. Entry already exists -> replace it 
+    if (current.some(isMatch)) {
+        return current.map((item) =>
+            isMatch(item) ? { ...item, value } : item
+        );
+    }
+
+    // 2. No entry yet -> add on
+    return [ ...current, { name: parameter.name, in: parameter.in, value}]
+}
+
+// Pulls schema.type out of the loosely typed schema 
+function getSchemaType(parameter: ApiParameterConfig): string | undefined {
+    if (
+        parameter.schema &&
+        typeof parameter.schema === "object" &&
+        "type" in parameter.schema
+    ) {
+        return String(parameter.schema.type);
+    }
+
+    return undefined;
+}
+
 function NodeConfigPanel({
     node,
     onUpdate,
@@ -59,6 +98,12 @@ function NodeConfigPanel({
     const endpoint = data.apiEndpoint;
     const parameterLocations = ["path", "query", "header", "cookie"] as const; 
     // `as const` makes this a tuple of literal types instead of string[] (matters when you compare it against parameter.in)
+
+    const handleParameterChange = (parameter: ApiParameterConfig, value: string) => {
+        onUpdate(node.id, {
+            parameterValues: setParameterValue(data.parameterValues, parameter, value),
+        });
+    }
 
     return (
         <aside className="config-panel">
@@ -124,6 +169,7 @@ function NodeConfigPanel({
                                 <option value="POST">POST</option>
                                 <option value="PUT">PUT</option>
                                 <option value="DELETE">DELETE</option>
+                                <option value="PATCH">PATCH</option>
                             </select>
                         </div>
 
@@ -196,34 +242,52 @@ function NodeConfigPanel({
                                         <div className="config-subsection" key={location}>
                                             <h4>{location.charAt(0).toUpperCase() + location.slice(1)}</h4>
 
-                                            {parameters.map((parameter) => (
-                                                <div className="config-detail" key={`${parameter.in}-${parameter.name}`}>
-                                                    <div className="config-detail-header">
-                                                        <strong>{parameter.name}</strong>
-                                                        <span>{parameter.required ? "Required" : "Optional"}</span>
+                                            {parameters.map((parameter) => {
+                                                const inputId = `param-${parameter.in}-${parameter.name}`;
+                                                const example = getParameterExample(parameter);
+                                                const schemaType = getSchemaType(parameter);
+                                                return (
+                                                    <div className="config-detail" key={`${parameter.in}-${parameter.name}`}>
+                                                        <div className="config-detail-header">
+                                                            <label htmlFor={inputId}>
+                                                                <strong>{parameter.name}</strong>
+                                                                {parameter.required && (
+                                                                    <span className="required-marker" aria-hidden="true">{" "}*</span>
+                                                                )}
+                                                            </label>
+                                                            <span className={parameter.required ? "required-badge" : undefined}>{parameter.required ? "Required" : "Optional"}</span>
+                                                        </div>
+                                                        {parameter.description && (
+                                                            <p>{parameter.description}</p>
+                                                        )}
+                                                        {parameter.deprecated && (
+                                                            <p className="field-hint">Deprecated</p>
+                                                        )}
+                                                        <p className="field-hint">Type: {schemaType ?? "Not specified"}</p>
+                                                        <input
+                                                            id={inputId}
+                                                            type={
+                                                                schemaType === "integer" || schemaType === "number"
+                                                                    ? "number"
+                                                                    : "text"
+                                                            }
+                                                            value={getParameterValue(data.parameterValues, parameter)}
+                                                            onChange={(event) => 
+                                                                handleParameterChange(parameter, event.target.value)
+                                                            }
+                                                            required={parameter.required}
+                                                            placeholder={
+                                                                example === undefined
+                                                                    ? undefined
+                                                                    : typeof example === "string"
+                                                                        ? example
+                                                                        : JSON.stringify(example)
+                                                            }
+                                                        />
+                                                        {example !== undefined && <pre>{formatJson(example)}</pre>}
                                                     </div>
-                                                    {parameter.description && (
-                                                        <p>{parameter.description}</p>
-                                                    )}
-                                                    {parameter.deprecated && (
-                                                        <p className="field-hint">Deprecated</p>
-                                                    )}
-                                                    <p className="field-hint">
-                                                        Type: {
-                                                            parameter.schema &&
-                                                            typeof parameter.schema === "object" && 
-                                                            "type" in parameter.schema
-                                                                ? String(parameter.schema.type)
-                                                                : "Not specified"
-                                                        }
-                                                    </p>
-                                                    {getParameterExample(parameter) !== undefined} && (
-                                                        <pre>
-                                                            {formatJson(getParameterExample(parameter))}
-                                                        </pre>
-                                                    )
-                                                </div>
-                                            ))}
+                                                )
+                                            })}
                                         </div>
                                     );
                                 })
