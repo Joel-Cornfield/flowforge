@@ -288,7 +288,7 @@ function WorkflowEditor() {
         setIsLoading(false);
       }
     },
-    [nodes, edges, workflowId, workflowName, setNodes, setEdges]
+    [nodes, hasActiveWorkspace, setNodes]
   );
 
   // Process an endpoint passed from IntegrationDetails.
@@ -357,7 +357,24 @@ function WorkflowEditor() {
 
         setWorkflows(savedWorkflows);
 
-        // Users choose a saved workflow or press + New.
+        const workflowToLoad = initialSnapshot
+          ? initialSnapshot.workflowId
+          : savedWorkflows[0]?.id ?? null;
+
+        if (workflowToLoad) {
+          const workflow = await getWorkflow(workflowToLoad);
+
+          if (cancelled) return;
+
+          setHasActiveWorkspace(true);
+          setWorkflowId(workflow.id);
+          setWorkflowName(workflow.name);
+          setNodes(workflow.nodes as Node<WorkflowNodeData>[]);
+          setEdges(workflow.edges as Edge[]);
+          setSelectedNodeId(null);
+          resetExecutionStatuses();
+          setIsVisible(false);
+        }
       } catch (error) {
         if (!cancelled) {
           setError(
@@ -378,7 +395,7 @@ function WorkflowEditor() {
     return () => {
       cancelled = true;
     };
-  }, [setNodes, setEdges]);
+  }, [initialSnapshot, resetExecutionStatuses, setEdges, setNodes]);
 
   // Keep the open workflow state across routes such as the integrations page.
   useEffect(() => {
@@ -392,7 +409,7 @@ function WorkflowEditor() {
         hasActiveWorkspace,
       })
     );
-  }, [workflowId, workflowName, nodes, edges]);
+  }, [workflowId, workflowName, nodes, edges, hasActiveWorkspace]);
 
   // Save the current workflow.
   const saveCurrentWorkflow = useCallback(async () => {
@@ -631,6 +648,9 @@ function WorkflowEditor() {
             disabled={isLoading || workflows.length === 0}
             aria-label="Load saved workflow"
           >
+            {hasActiveWorkspace && !workflowId && (
+              <option value="">Unsaved workflow</option>
+            )}
             {workflows.map((workflow) => (
               <option key={workflow.id} value={workflow.id}>
                 {workflow.name}
