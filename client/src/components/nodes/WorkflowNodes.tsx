@@ -16,7 +16,7 @@ export type ApiParameterValue = {
     name: string;
     in: "path" | "query" | "header" | "cookie";
     value: string;
-}
+};
 
 export type ApiEndpointConfig = {
     integrationId: string;
@@ -43,7 +43,8 @@ export type WorkflowNodeData = {
     // Full config imported from an OpenAPI endpoint
     apiEndpoint?: ApiEndpointConfig;
     parameterValues?: ApiParameterValue[];
-}
+    requestBodyValue?: string;
+};
 
 function NodeShell({
     children,
