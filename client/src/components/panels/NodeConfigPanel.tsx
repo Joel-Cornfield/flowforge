@@ -77,31 +77,101 @@ function getSchemaType(parameter: ApiParameterConfig): string | undefined {
     return undefined;
 }
 
+
+// Generates a JSON example from an OpenAPI request body definition.
 function getRequestBodyExample(requestBody: unknown): string {
+    // Make sure we have a valid request body object to inspect.
     if (!requestBody || typeof requestBody !== "object") {
         return "{}";
     }
-    
+
+    // Describe the parts of the OpenAPI structure we need.
+    // We use this type because requestBody is currently typed as unknown.
     const body = requestBody as {
         content?: Record<string, {
-            example?: unknown,
+            example?: unknown;
+            examples?: Record<string, { value?: unknown }>;
             schema?: {
-                example?: unknown,
+                example?: unknown;
+                properties?: Record<string, {
+                    example?: unknown;
+                    type?: string;
+                }>;
             };
         }>;
     };
 
+    // OpenAPI request bodies can support multiple content types,
+    // such as application/json or application/xml.
+    // For now, we use the first available content type.
     const contentType = Object.keys(body.content ?? {})[0];
-    const content = contentType ? body.content?.[contentType] : undefined;
 
-    const example = content?.example ?? content?.schema?.example;
+    // Get the definition for that content type.
+    const content = contentType
+        ? body.content?.[contentType]
+        : undefined;
 
+    // Look for an example provided directly by the API specification.
+    // Priority:
+    // 1. A direct example on the content type.
+    // 2. The first entry in the examples object.
+    // 3. An example defined on the schema itself.
+    const example =
+        content?.example ??
+        Object.values(content?.examples ?? {})[0]?.value ??
+        content?.schema?.example;
+
+    // If an example exists, convert it into formatted JSON.
+    // JSON.stringify with null, 2 makes it easier to read in the textarea.
     if (example !== undefined) {
         return JSON.stringify(example, null, 2);
     }
 
+    // If there isn't a complete example, check whether the schema
+    // defines individual properties (e.g. name, email, age).
+    const properties = content?.schema?.properties;
+
+    if (properties) {
+        // Build an example object using the schema's properties.
+        const generatedExample: Record<string, unknown> = {};
+
+        // Go through each property defined in the schema.
+        for (const [key, property] of Object.entries(properties)) {
+            // Prefer an explicitly provided example for this property.
+            if (property.example !== undefined) {
+                generatedExample[key] = property.example;
+            } else {
+                // Otherwise, generate a basic placeholder based on its type.
+                switch (property.type) {
+                    case "string":
+                        generatedExample[key] = "";
+                        break;
+
+                    case "number":
+                    case "integer":
+                        generatedExample[key] = 0;
+                        break;
+
+                    case "boolean":
+                        generatedExample[key] = false;
+                        break;
+
+                    // Use null when the property has an unsupported
+                    // or unspecified type.
+                    default:
+                        generatedExample[key] = null;
+                }
+            }
+        }
+
+        // Convert the generated object into formatted JSON.
+        return JSON.stringify(generatedExample, null, 2);
+    }
+
+    // No examples or properties were available, so return an empty JSON object.
     return "{}";
 }
+
 
 function NodeConfigPanel({
     node,
