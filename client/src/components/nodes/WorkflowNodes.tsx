@@ -12,6 +12,12 @@ export type ApiParameterConfig = {
     explode?: boolean;
 };
 
+export type ApiParameterValue = {
+    name: string;
+    in: "path" | "query" | "header" | "cookie";
+    value: string;
+}
+
 export type ApiEndpointConfig = {
     integrationId: string;
     integrationName: string;
@@ -36,6 +42,7 @@ export type WorkflowNodeData = {
     executionStatus?: "idle" | "running" | "success" | "failed";
     // Full config imported from an OpenAPI endpoint
     apiEndpoint?: ApiEndpointConfig;
+    parameterValues?: ApiParameterValue[];
 }
 
 function NodeShell({
