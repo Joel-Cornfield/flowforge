@@ -1,5 +1,3 @@
-import { parse } from "node:path";
-
 type NodeType = "manualTrigger" | "httpRequest" | "logOutput";
 
 interface WorkflowNode {
@@ -10,6 +8,7 @@ interface WorkflowNode {
         label?: string;
         url?: string;
         method?: string;
+        parameterValues?: ApiParameterValue[];
         requestBodyValue?: string;
     };
 }
@@ -45,6 +44,12 @@ export interface ExecutionEvent {
     durationMs?: number;
 }
 
+interface ApiParameterValue {
+    name: string;
+    in: "path" | "query" | "header" | "cookie";
+    value: string;
+}
+
 function getNodeType(node: WorkflowNode): NodeType {
     const nodeType = node.data.nodeType ?? node.type;
 
@@ -57,6 +62,31 @@ function getNodeType(node: WorkflowNode): NodeType {
     }
 
     return nodeType;
+}
+
+function applyPathParameters(url: string, parameterValues: ApiParameterValue[] | undefined): string {
+    let result = url;
+    
+    for (const item of parameterValues ?? []) {
+        if (item.in !== "path") continue;
+
+        const placeholder = `{${item.name}}`
+        const encoded = encodeURIComponent(item.value);
+
+        result = result.replaceAll(placeholder, encoded);
+    }
+
+    // After the loop: any {placeholder} still in the string had no value
+    const leftover = result.match(/\{([^}]+)\}/g);
+
+    if (leftover) {
+        const names = leftover.map((placeholder) => placeholder.slice(1, -1));
+        throw new Error(
+            `Missing value for path parameter(s): ${names.join(", ")}`
+        );
+    }
+
+    return result;
 }
 
 function getExecutionOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
@@ -153,7 +183,9 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
                 }
             }
 
-            const parsedUrl = new URL(url);
+            const resolvedUrl = applyPathParameters(url, node.data.parameterValues);
+
+            const parsedUrl = new URL(resolvedUrl);
 
             if (!["http:", "https:"].includes(parsedUrl.protocol)) {
                 throw new Error("Only HTTP and HTTPS URLs are supported");
