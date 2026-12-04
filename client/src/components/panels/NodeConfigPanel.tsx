@@ -172,6 +172,14 @@ function getRequestBodyExample(requestBody: unknown): string {
     return "{}";
 }
 
+function isValidJson(value: string): boolean {
+    try {
+        JSON.parse(value);
+        return true;
+    } catch (error) {
+        return false;
+    }
+}
 
 function NodeConfigPanel({
     node,
@@ -412,6 +420,13 @@ function NodeConfigPanel({
                         spellCheck={false}
                         placeholder="Enter JSON request body..."
                     />
+                    {!isValidJson(
+                         data.requestBodyValue !== undefined
+                                ? data.requestBodyValue 
+                                : getRequestBodyExample(endpoint.requestBody)
+                    ) && (
+                        <p className="error-message">Invalid JSON. Please check your request body.</p>
+                    )}
                 </div>
             )}
 
