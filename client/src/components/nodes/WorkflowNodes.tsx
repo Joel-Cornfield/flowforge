@@ -29,7 +29,21 @@ export type ApiEndpointConfig = {
     description?: string;
     parameters: ApiParameterConfig[];
     requestBody?: unknown;
+    // Authentication information
     security?: Array<Record<string, string[]>>;
+    securitySchemes?: Record<
+        string,
+        | {
+              type: string;
+              description?: string;
+              name?: string;
+              in?: string;
+              scheme?: string;
+              bearerFormat?: string;
+          }
+        | Record<string, unknown>
+    >;
+    
     responses: Record<string, unknown>;
 };
 
