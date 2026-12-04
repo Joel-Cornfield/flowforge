@@ -10,6 +10,7 @@ interface WorkflowNode {
         label?: string;
         url?: string;
         method?: string;
+        requestBodyValue?: string;
     };
 }
 
@@ -138,8 +139,18 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
                 throw new Error("HTTP Request node is missing a URL.");
             }
 
-            if (!["GET", "POST", "PUT", "DELETE"].includes(method)) {
+            if (!["GET", "POST", "PUT", "DELETE", "PATCH"].includes(method)) {
                 throw new Error(`Unsupported method type: ${method}`);
+            }
+
+            let parsedRequestBody: unknown;
+
+            if (node.data.requestBodyValue !== undefined) {
+                try {
+                    parsedRequestBody = JSON.parse(node.data.requestBodyValue);
+                } catch (error) {
+                    throw new Error("Invalid JSON in HTTP Request body.");
+                }
             }
 
             const parsedUrl = new URL(url);
@@ -167,6 +178,9 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
             const controller = new AbortController()
             const timeout = setTimeout(() => controller.abort(), 10000)
 
+            // Use parsed custom body if provided, otherwise default back to previousOutput
+            const payloadToSend = parsedRequestBody !== undefined ? parsedRequestBody : previousOutput;
+
             try {
                 const response = await fetch(parsedUrl, {
                     method,
@@ -176,7 +190,7 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
                             : undefined,
                     body: 
                         method === "POST" || method === "PUT" || method === "PATCH"
-                            ? JSON.stringify(previousOutput)
+                            ? JSON.stringify(payloadToSend)
                             : undefined,
                     signal: controller.signal,
                     redirect: "error",
