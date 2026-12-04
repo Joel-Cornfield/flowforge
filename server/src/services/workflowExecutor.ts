@@ -89,6 +89,18 @@ function applyPathParameters(url: string, parameterValues: ApiParameterValue[] |
     return result;
 }
 
+function applyQueryParameters(url: string, parameterValues?: ApiParameterValue[]): URL {
+    let parsedUrl = new URL(url);
+
+    for (const item of parameterValues ?? []) {
+        if (item.in !== "query") continue;
+
+        parsedUrl.searchParams.set(item.name, item.value);
+    }
+
+    return parsedUrl;
+}
+
 function getExecutionOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
     if (nodes.length === 0) { 
         throw new Error("The workflow has no nodes.");
@@ -185,7 +197,7 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
 
             const resolvedUrl = applyPathParameters(url, node.data.parameterValues);
 
-            const parsedUrl = new URL(resolvedUrl);
+            const parsedUrl = applyQueryParameters(resolvedUrl, node.data.parameterValues);
 
             if (!["http:", "https:"].includes(parsedUrl.protocol)) {
                 throw new Error("Only HTTP and HTTPS URLs are supported");
