@@ -22,6 +22,11 @@ interface ApiEndpoint {
     parameters?: unknown[];
     requestBody?: unknown;
     responses?: unknown;
+    security?: OpenAPIV3.SecurityRequirementObject[];
+    securitySchemes?: Record<
+        string,
+        OpenAPIV3.SecuritySchemeObject | OpenAPIV3.ReferenceObject
+    >;
 }
 
 // POST /api/integrations
@@ -80,7 +85,9 @@ export const saveAPI = async (
                     endpoints.push({
                         method: method.toUpperCase() as HttpMethod,
                         path: path,
-                        summary: operation.summary ?? "No summary provided"
+                        summary: operation.summary ?? "No summary provided",
+                        security: operation.security ?? validatedSpec.security,  // use operation-level security, otherwise default back to document-level definition
+                        securitySchemes: bundledSpec.components?.securitySchemes,
                     });
                 }
             }
