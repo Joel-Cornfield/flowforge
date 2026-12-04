@@ -43,7 +43,7 @@ export type ApiEndpointConfig = {
           }
         | Record<string, unknown>
     >;
-    
+
     responses: Record<string, unknown>;
 };
 
@@ -58,6 +58,15 @@ export type WorkflowNodeData = {
     apiEndpoint?: ApiEndpointConfig;
     parameterValues?: ApiParameterValue[];
     requestBodyValue?: string;
+    authConfig?: ApiAuthConfig;
+};
+
+export type ApiAuthConfig = {
+    type: "apiKey" | "bearer" | "basic";
+    schemeName: string;
+    value?: string;
+    username?: string;
+    password?: string;
 };
 
 function NodeShell({
