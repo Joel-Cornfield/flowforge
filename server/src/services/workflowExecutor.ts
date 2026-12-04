@@ -101,6 +101,18 @@ function applyQueryParameters(url: string, parameterValues?: ApiParameterValue[]
     return parsedUrl;
 }
 
+function applyHeaderParameters(parameterValues?: ApiParameterValue[]) {
+    const headers = new Headers();
+
+    for (const item of parameterValues ?? []) {
+        if (item.in !== "header") continue;
+
+        headers.set(item.name, item.value);
+    }
+
+    return headers;
+}
+
 function getExecutionOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
     if (nodes.length === 0) { 
         throw new Error("The workflow has no nodes.");
@@ -225,13 +237,16 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
             // Use parsed custom body if provided, otherwise default back to previousOutput
             const payloadToSend = parsedRequestBody !== undefined ? parsedRequestBody : previousOutput;
 
+            const headers = applyHeaderParameters(node.data.parameterValues);
+
+            if (!headers.has("Content-Type")) {
+                headers.set("Content-Type", "application/json");
+            }
+
             try {
                 const response = await fetch(parsedUrl, {
                     method,
-                    headers:
-                        method === "POST" || method === "PUT" || method === "PATCH"
-                            ? { "Content-Type": "application/json" }
-                            : undefined,
+                    headers,
                     body: 
                         method === "POST" || method === "PUT" || method === "PATCH"
                             ? JSON.stringify(payloadToSend)
