@@ -1,5 +1,5 @@
 import type { Node } from "@xyflow/react";
-import type { WorkflowNodeData, ApiParameterConfig, ApiParameterValue } from "../nodes/WorkflowNodes";
+import type { WorkflowNodeData, ApiParameterConfig, ApiParameterValue, ApiEndpointConfig } from "../nodes/WorkflowNodes";
 
 type NodeConfigPanelProps = {
     node: Node<WorkflowNodeData> | null;
@@ -181,6 +181,40 @@ function isValidJson(value: string): boolean {
     }
 }
 
+function getApiKeyScheme(apiEndpoint: ApiEndpointConfig) {
+    const { security, securitySchemes } = apiEndpoint;
+
+    if (!security || !securitySchemes) return undefined;
+
+    for (const requirement of security) {
+        for (const schemeName of Object.keys(requirement)) {
+            if (!securitySchemes[schemeName]) continue;
+
+            if (securitySchemes[schemeName].type === "apiKey") {
+                return { 
+                    name: schemeName, 
+                    scheme: securitySchemes[schemeName] 
+                };
+            }
+        }
+    }
+
+    return undefined; 
+}
+
+function updateApiKeyValue(
+    authConfig: WorkflowNodeData["authConfig"],
+    schemeName: string,
+    value: string
+) {
+    return {
+        ...authConfig,
+        type: "apiKey" as const,
+        schemeName,
+        value,
+    };
+}
+
 function NodeConfigPanel({
     node,
     onUpdate,
@@ -208,6 +242,11 @@ function NodeConfigPanel({
             parameterValues: setParameterValue(data.parameterValues, parameter, value),
         });
     }
+
+    const apiKeySchema = endpoint 
+        ? getApiKeyScheme(endpoint) 
+        : undefined;
+
 
     return (
         <aside className="config-panel">
@@ -435,10 +474,37 @@ function NodeConfigPanel({
                 <div className="config-section">
                     <h3>Authentication</h3>
 
-                    {endpoint.security && endpoint.security.length > 0 ? (
-                        <pre>{formatJson(endpoint.security)}</pre>
+                    {apiKeySchema ? (
+                        <div className="config-field">
+                            <label htmlFor="api-key">{apiKeySchema.name}</label>
+
+                            <input 
+                                id="api-key"
+                                type="password"
+                                value={
+                                    data.authConfig?.schemeName === apiKeySchema.name
+                                        ? data.authConfig.value ?? ""
+                                        : ""
+                                }
+                                onChange={(event) => {
+                                    onUpdate(node.id, {
+                                        authConfig: updateApiKeyValue(
+                                            data.authConfig,
+                                            apiKeySchema.name,
+                                            event.target.value,
+                                        ),
+                                    });
+                                }}
+                                placeholder="Enter API key..."
+                            />
+                        </div>
                     ) : (
-                        <p className="config-help">No security requirements.</p>
+                        <p className="config-help">
+                            {endpoint.security?.length 
+                                ? "This endpoint requires an authentication method that is not currently supported."
+                                : "No authentication required."
+                            }
+                        </p>
                     )}
                 </div>
             )}
