@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2022",
     "module": "CommonJS", // CommonJS: Keeps our initial Node.js setup straightforward.
     "types": ["node"],
     "moduleResolution": "bundler",
