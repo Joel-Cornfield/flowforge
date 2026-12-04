@@ -10,6 +10,9 @@ interface WorkflowNode {
         method?: string;
         parameterValues?: ApiParameterValue[];
         requestBodyValue?: string;
+        apiEndpoint?: {
+            parameters: ApiParameterConfig[];
+        };
     };
 }
 
@@ -48,6 +51,12 @@ interface ApiParameterValue {
     name: string;
     in: "path" | "query" | "header" | "cookie";
     value: string;
+}
+
+interface ApiParameterConfig {
+    name: string;
+    in: "path" | "query" | "header" | "cookie";
+    required?: boolean;
 }
 
 function getNodeType(node: WorkflowNode): NodeType {
@@ -99,6 +108,27 @@ function applyQueryParameters(url: string, parameterValues?: ApiParameterValue[]
     }
 
     return parsedUrl;
+}
+
+function validateRequiredParameters(parameters: ApiParameterConfig[], parameterValues: ApiParameterValue[] = []): void {
+    for (const item of parameters) {
+        if (!item.required) continue;
+
+        // Cookie parameters aren't supported by the executor yet.
+        if (item.in === "cookie") continue;
+
+        const configuredValue = parameterValues.find(
+            (value) => 
+                value.name === item.name && 
+                value.in === item.in
+        );
+
+        if (!configuredValue || configuredValue.value.trim() === "") {
+            throw new Error(
+                `Missing required ${item.in} parameter: ${item.name}`
+            );
+        }
+    }
 }
 
 function applyHeaderParameters(parameterValues?: ApiParameterValue[]) {
@@ -207,6 +237,11 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
                 }
             }
 
+            validateRequiredParameters(
+                node.data.apiEndpoint?.parameters ?? [],
+                node.data.parameterValues
+            );
+            
             const resolvedUrl = applyPathParameters(url, node.data.parameterValues);
 
             const parsedUrl = applyQueryParameters(resolvedUrl, node.data.parameterValues);
