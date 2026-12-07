@@ -229,6 +229,31 @@ function getBearerScheme(apiEndpoint: ApiEndpointConfig) {
     return undefined;
 }
 
+function getBasicScheme(apiEndpoint: ApiEndpointConfig) {
+    const { security, securitySchemes } = apiEndpoint;
+
+    if (!security || !securitySchemes) return undefined;
+
+    for (const requirement of security) {
+        for (const schemeName of Object.keys(requirement)) {
+            const scheme = securitySchemes[schemeName];
+
+            if (
+                scheme &&
+                scheme.type === "http" &&
+                "scheme" in scheme &&
+                typeof scheme.scheme === "string" &&
+                scheme.scheme.toLowerCase() === "basic"
+            ) {
+                return {
+                    name: schemeName,
+                    scheme,
+                };
+            }
+        }
+    }
+}
+
 function updateApiKeyValue(
     authConfig: WorkflowNodeData["authConfig"],
     schemeName: string,
@@ -252,6 +277,21 @@ function updateBearerValue(
         type: "bearer" as const,
         schemeName,
         value,
+    };
+}
+
+function updateBasicCredentials(
+    authConfig: WorkflowNodeData["authConfig"],
+    schemeName: string,
+    username: string,
+    password: string,
+) {
+    return {
+        ...authConfig,
+        type: "basic" as const,
+        schemeName, 
+        username, 
+        password,
     };
 }
 
@@ -289,6 +329,10 @@ function NodeConfigPanel({
 
     const bearerSchema = endpoint
         ? getBearerScheme(endpoint)
+        : undefined;
+
+    const basicSchema = endpoint
+        ? getBasicScheme(endpoint)
         : undefined;
 
     return (
@@ -565,6 +609,63 @@ function NodeConfigPanel({
                                 placeholder="Enter bearer token..."
                             />
                         </div> 
+                    ) : basicSchema ? (
+                        <div className="config-subsection">
+                            <div className="config-field">
+                                <label htmlFor="basic-username">Username</label>
+
+                                <input
+                                    id="basic-username"
+                                    type="text"
+                                    autoComplete="off"
+                                    value={
+                                        data.authConfig?.schemeName === basicSchema.name
+                                            ? data.authConfig.username || ""
+                                            : ""
+                                    }
+                                    onChange={(event) => {
+                                        onUpdate(node.id, {
+                                            authConfig: updateBasicCredentials(
+                                                data.authConfig,
+                                                basicSchema.name,
+                                                event.target.value,
+                                                data.authConfig?.schemeName === basicSchema.name
+                                                    ? data.authConfig.password ?? ""
+                                                    : ""
+                                            ),
+                                        });
+                                    }}
+                                    placeholder="Enter username..."
+                                />
+                            </div>
+                            <div className="config-field">
+                                <label htmlFor="basic-password">Password</label>
+
+                                <input
+                                    id="basic-password"
+                                    type="password"
+                                    autoComplete="new-password"
+                                    value={
+                                        data.authConfig?.schemeName === basicSchema.name
+                                            ? data.authConfig.password || ""
+                                            : ""
+                                    }
+                                    onChange={(event) => {
+                                        onUpdate(node.id, {
+                                            authConfig: updateBasicCredentials(
+                                                data.authConfig,
+                                                basicSchema.name,
+                                                data.authConfig?.schemeName === basicSchema.name
+                                                    ? data.authConfig.username ?? ""
+                                                    : "",
+                                                event.target.value,
+                                            ),
+                                        });
+                                    }}
+                                    placeholder="Enter password..."
+                                />
+                            </div>
+                        </div>
                     ) : (
                         <p className="config-help">
                             {endpoint.security?.length 

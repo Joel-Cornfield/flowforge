@@ -213,6 +213,21 @@ function applyAuthentication(
         }
 
         headers.set("Authorization", `Bearer ${authConfig.value}`);
+    } else if (authConfig.type === "basic") {
+        if (scheme.type !== "http" || scheme.scheme?.toLowerCase() !== "basic") {
+            throw new Error(
+                `Security scheme "${authConfig.schemeName}" is not a basic authentication scheme.`
+            );
+        }
+
+        if (!authConfig.username || !authConfig.password) {
+            throw new Error("Basic authenticatoon requires a username and password.");
+        }
+
+        const credentials = `${authConfig.username}:${authConfig.password}`;
+        const encodedCredentials = Buffer.from(credentials).toString("base64");
+
+        headers.set("Authorization", `Basic ${encodedCredentials}`);
     }
 }
 
