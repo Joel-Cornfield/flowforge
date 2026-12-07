@@ -30,6 +30,7 @@ interface ApiSecurityScheme {
     type: string;
     name?: string;
     in?: string;
+    scheme?: string;
 }
 
 interface WorkflowEdge {
@@ -159,16 +160,13 @@ function applyHeaderParameters(parameterValues?: ApiParameterValue[]) {
     return headers;
 }
 
-function applyApiKeyAuth(
+function applyAuthentication(
     url: URL,
     headers: Headers,
     authConfig: WorkflowNode["data"]["authConfig"],
     securitySchemes: Record<string, ApiSecurityScheme> | undefined,
 ): void {
     if (!authConfig) return;
-
-     // Only handle API key authentication for now
-    if (authConfig.type !== "apiKey") return;
 
     const scheme = securitySchemes?.[authConfig.schemeName];
 
@@ -178,29 +176,43 @@ function applyApiKeyAuth(
         );
     }
 
-    if (scheme.type !== "apiKey") {
-        throw new Error(
-            `Security scheme "${authConfig.schemeName}" is not an API key scheme.`
-        );
-    }
+    if (authConfig.type === "apiKey") {
+        if (scheme.type !== "apiKey") {
+            throw new Error(
+                `Security scheme "${authConfig.schemeName}" is not an API key scheme.`
+            );
+        }
 
-    if (!authConfig.value?.trim()) {
-        throw new Error("API key value is required.");
-    }
+        if (!authConfig.value?.trim()) {
+            throw new Error("API key value is required.");
+        }
 
-    if (!scheme.name || !scheme.in) {
-        throw new Error("API key security scheme is missing it's name or location.");
-    }
+        if (!scheme.name || !scheme.in) {
+            throw new Error("API key security scheme is missing it's name or location.");
+        }
 
-    // Attach API key to correct location
-    if (scheme.in === "header") {
-        headers.set(scheme.name, authConfig.value);
-    } else if (scheme.in === "query") {
-        url.searchParams.set(scheme.name, authConfig.value);
-    } else {
-        throw new Error(
-            `Unsupported API key location: ${scheme.in}`
-        );
+        // Attach API key to correct location
+        if (scheme.in === "header") {
+            headers.set(scheme.name, authConfig.value);
+        } else if (scheme.in === "query") {
+            url.searchParams.set(scheme.name, authConfig.value);
+        } else {
+            throw new Error(
+                `Unsupported API key location: ${scheme.in}`
+            );
+        }
+    } else if (authConfig.type === "bearer") {
+        if (scheme.type !== "http" || scheme.scheme?.toLowerCase() !== "bearer") {
+            throw new Error(
+                `Security scheme "${authConfig.schemeName}" is not a bearer scheme.`
+            );
+        }
+
+        if (!authConfig.value?.trim()) {
+            throw new Error("Bearer token value is required.");
+        }
+
+        headers.set("Authorization", `Bearer ${authConfig.value}`);
     }
 }
 
@@ -335,7 +347,7 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
 
             const headers = applyHeaderParameters(node.data.parameterValues);
 
-            applyApiKeyAuth(parsedUrl, headers, node.data.authConfig, node.data.apiEndpoint?.securitySchemes);
+            applyAuthentication(parsedUrl, headers, node.data.authConfig, node.data.apiEndpoint?.securitySchemes);
 
             if (!headers.has("Content-Type")) {
                 headers.set("Content-Type", "application/json");
