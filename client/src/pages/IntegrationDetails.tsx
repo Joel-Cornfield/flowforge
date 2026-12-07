@@ -222,6 +222,7 @@ function IntegrationDetails() {
                     requestBody: resolvedRequestBody,
                     security: endpoint.operation.security ??
                         specification.security ?? [],
+                    securitySchemes: specification.components?.securitySchemes ?? {},
                     responses: resolvedResponse,
                 },
             },
