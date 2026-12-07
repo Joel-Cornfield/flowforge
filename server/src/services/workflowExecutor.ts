@@ -10,10 +10,26 @@ interface WorkflowNode {
         method?: string;
         parameterValues?: ApiParameterValue[];
         requestBodyValue?: string;
+        authConfig?: ApiAuthConfig;
         apiEndpoint?: {
             parameters: ApiParameterConfig[];
+            securitySchemes?: Record<string, ApiSecurityScheme>;
         };
     };
+}
+
+interface ApiAuthConfig {
+    type: "apiKey" | "bearer" | "basic";
+    schemeName: string;
+    value?: string;
+    username?: string;
+    password?: string;
+}
+
+interface ApiSecurityScheme {
+    type: string;
+    name?: string;
+    in?: string;
 }
 
 interface WorkflowEdge {
@@ -141,6 +157,51 @@ function applyHeaderParameters(parameterValues?: ApiParameterValue[]) {
     }
 
     return headers;
+}
+
+function applyApiKeyAuth(
+    url: URL,
+    headers: Headers,
+    authConfig: WorkflowNode["data"]["authConfig"],
+    securitySchemes: Record<string, ApiSecurityScheme> | undefined,
+): void {
+    if (!authConfig) return;
+
+     // Only handle API key authentication for now
+    if (authConfig.type !== "apiKey") return;
+
+    const scheme = securitySchemes?.[authConfig.schemeName];
+
+    if (!scheme) {
+        throw new Error(
+            `Security scheme "${authConfig.schemeName}" not found`,
+        );
+    }
+
+    if (scheme.type !== "apiKey") {
+        throw new Error(
+            `Security scheme "${authConfig.schemeName}" is not an API key scheme.`
+        );
+    }
+
+    if (!authConfig.value?.trim()) {
+        throw new Error("API key value is required.");
+    }
+
+    if (!scheme.name || !scheme.in) {
+        throw new Error("API key security scheme is missing it's name or location.");
+    }
+
+    // Attach API key to correct location
+    if (scheme.in === "header") {
+        headers.set(scheme.name, authConfig.value);
+    } else if (scheme.in === "query") {
+        url.searchParams.set(scheme.name, authConfig.value);
+    } else {
+        throw new Error(
+            `Unsupported API key location: ${scheme.in}`
+        );
+    }
 }
 
 function getExecutionOrder(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowNode[] {
@@ -273,6 +334,8 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
             const payloadToSend = parsedRequestBody !== undefined ? parsedRequestBody : previousOutput;
 
             const headers = applyHeaderParameters(node.data.parameterValues);
+
+            applyApiKeyAuth(parsedUrl, headers, node.data.authConfig, node.data.apiEndpoint?.securitySchemes);
 
             if (!headers.has("Content-Type")) {
                 headers.set("Content-Type", "application/json");
