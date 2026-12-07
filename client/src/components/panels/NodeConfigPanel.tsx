@@ -202,6 +202,33 @@ function getApiKeyScheme(apiEndpoint: ApiEndpointConfig) {
     return undefined; 
 }
 
+function getBearerScheme(apiEndpoint: ApiEndpointConfig) {
+    const { security, securitySchemes } = apiEndpoint;
+
+    if (!security || !securitySchemes) return undefined;
+
+    for (const requirement of security) {
+        for (const schemeName of Object.keys(requirement)) {
+            const scheme = securitySchemes[schemeName];
+
+            if (
+                scheme &&
+                scheme.type === "http" &&
+                "scheme" in scheme &&
+                typeof scheme.scheme === "string" &&
+                scheme.scheme.toLowerCase() === "bearer"
+            ) {
+                return {
+                    name: schemeName,
+                    scheme,
+                };
+            }
+        }
+    }
+
+    return undefined;
+}
+
 function updateApiKeyValue(
     authConfig: WorkflowNodeData["authConfig"],
     schemeName: string,
@@ -210,6 +237,19 @@ function updateApiKeyValue(
     return {
         ...authConfig,
         type: "apiKey" as const,
+        schemeName,
+        value,
+    };
+}
+
+function updateBearerValue(
+    authConfig: WorkflowNodeData["authConfig"],
+    schemeName: string,
+    value: string
+) {
+    return {
+        ...authConfig,
+        type: "bearer" as const,
         schemeName,
         value,
     };
@@ -247,6 +287,9 @@ function NodeConfigPanel({
         ? getApiKeyScheme(endpoint) 
         : undefined;
 
+    const bearerSchema = endpoint
+        ? getBearerScheme(endpoint)
+        : undefined;
 
     return (
         <aside className="config-panel">
@@ -498,6 +541,30 @@ function NodeConfigPanel({
                                 placeholder="Enter API key..."
                             />
                         </div>
+                    ) : bearerSchema ? (
+                        <div className="config-field">
+                            <label htmlFor="bearer-token">Bearer Token</label>
+
+                            <input
+                                id="bearer-token"
+                                type="password"
+                                value={
+                                    data.authConfig?.schemeName === bearerSchema.name
+                                        ? data.authConfig.value ?? ""
+                                        : ""
+                                }
+                                onChange={(event) => {
+                                    onUpdate(node.id, {
+                                        authConfig: updateBearerValue(
+                                            data.authConfig,
+                                            bearerSchema.name,
+                                            event.target.value
+                                        ),
+                                    });
+                                }}
+                                placeholder="Enter bearer token..."
+                            />
+                        </div> 
                     ) : (
                         <p className="config-help">
                             {endpoint.security?.length 
