@@ -220,6 +220,10 @@ function applyAuthentication(
             );
         }
 
+        if (url.protocol !== "https:") {
+            throw new Error("Basic authentication requires an HTTPS connection.");
+        }
+
         if (!authConfig.username || !authConfig.password) {
             throw new Error("Basic authenticatoon requires a username and password.");
         }
