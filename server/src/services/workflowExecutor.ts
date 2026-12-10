@@ -10,7 +10,7 @@ interface WorkflowNode {
         method?: string;
         parameterValues?: ApiParameterValue[];
         requestBodyValue?: string;
-        authConfig?: ApiAuthConfig;
+        authConfigs?: ApiAuthConfig[];
         apiEndpoint?: {
             parameters: ApiParameterConfig[];
             security?: Array<Record<string, string[]>>;
@@ -164,95 +164,103 @@ function applyHeaderParameters(parameterValues?: ApiParameterValue[]) {
 function applyAuthentication(
     url: URL,
     headers: Headers,
-    authConfig: WorkflowNode["data"]["authConfig"],
+    authConfigs: ApiAuthConfig[] | undefined,
     securitySchemes: Record<string, ApiSecurityScheme> | undefined,
     security: Array<Record<string, string[]>> | undefined,
 ): void {
-    if (!authConfig) return;
+    if (!authConfigs || authConfigs.length === 0) {
+        if (security && security.length > 0) {
+            throw new Error("This endpoint requires authentication.");
+        }
+        return;
+    }
 
     if (!security || security.length === 0) {
         throw new Error("This endpoint does not require authentication.");
     }
 
-    const isAllowed = security.some(
-        (requirement) =>
-            Object.keys(requirement).length === 1 &&
-            Object.prototype.hasOwnProperty.call(
-                requirement,
-                authConfig.schemeName
-            )
-    );
+    const selectedSchemeNames = new Set(
+        authConfigs.map((config) => config.schemeName)
+    )
+
+    const isAllowed = security.some((requirement) => {
+        const requiredSchemeNames = Object.keys(requirement);
+
+        return (
+            requiredSchemeNames.length === selectedSchemeNames.size &&
+            requiredSchemeNames.every((name) => selectedSchemeNames.has(name))
+        );
+    });
 
     if (!isAllowed) {
         throw new Error(
-            `Security scheme "${authConfig.schemeName}" is not allowed for this endpoint.`
+            "The selected authentication schemes do not match an allowed security requirement."
         );
     }
 
-    const scheme = securitySchemes?.[authConfig.schemeName];
+    for (const authConfig of authConfigs) {
+        const scheme = securitySchemes?.[authConfig.schemeName];
 
-    if (!scheme) {
-        throw new Error(
-            `Security scheme "${authConfig.schemeName}" not found`,
-        );
-    }
-
-    if (authConfig.type === "apiKey") {
-        if (scheme.type !== "apiKey") {
+        if (!scheme) {
             throw new Error(
-                `Security scheme "${authConfig.schemeName}" is not an API key scheme.`
+                `Security scheme "${authConfig.schemeName}" not found.`
             );
         }
 
-        if (!authConfig.value?.trim()) {
-            throw new Error("API key value is required.");
-        }
+        if (authConfig.type === "apiKey") {
+            if (scheme.type !== "apiKey") {
+                throw new Error(
+                    `Security scheme "${authConfig.schemeName}" is not an API key scheme.`
+                );
+            }
 
-        if (!scheme.name || !scheme.in) {
-            throw new Error("API key security scheme is missing it's name or location.");
-        }
+            if (!authConfig.value?.trim()) {
+                throw new Error("API key value is required.");
+            }
 
-        // Attach API key to correct location
-        if (scheme.in === "header") {
-            headers.set(scheme.name, authConfig.value);
-        } else if (scheme.in === "query") {
-            url.searchParams.set(scheme.name, authConfig.value);
-        } else {
-            throw new Error(
-                `Unsupported API key location: ${scheme.in}`
-            );
-        }
-    } else if (authConfig.type === "bearer") {
-        if (scheme.type !== "http" || scheme.scheme?.toLowerCase() !== "bearer") {
-            throw new Error(
-                `Security scheme "${authConfig.schemeName}" is not a bearer scheme.`
-            );
-        }
+            if (!scheme.name || !scheme.in) {
+                throw new Error("API key security scheme is missing its name or location.");
+            }
 
-        if (!authConfig.value?.trim()) {
-            throw new Error("Bearer token value is required.");
+            if (scheme.in === "header") {
+                headers.set(scheme.name, authConfig.value);
+            } else if (scheme.in === "query") {
+                url.searchParams.set(scheme.name, authConfig.value);
+            } else {
+                throw new Error(`Unsupported API key location: ${scheme.in}`);
+            }
+        } else if (authConfig.type === "bearer") {
+            if (scheme.type !== "http" || scheme.scheme?.toLowerCase() !== "bearer") {
+                throw new Error(
+                    `Security scheme "${authConfig.schemeName}" is not a bearer scheme.`
+                );
+            }
+
+            if (!authConfig.value?.trim()) {
+                throw new Error("Bearer token value is required.");
+            }
+
+            headers.set("Authorization", `Bearer ${authConfig.value}`);
+        } else if (authConfig.type === "basic") {
+            if (scheme.type !== "http" || scheme.scheme?.toLowerCase() !== "basic") {
+                throw new Error(
+                    `Security scheme "${authConfig.schemeName}" is not a basic authentication scheme.`
+                );
+            }
+
+            if (url.protocol !== "https:") {
+                throw new Error("Basic authentication requires an HTTPS connection.");
+            }
+
+            if (!authConfig.username || !authConfig.password) {
+                throw new Error("Basic authentication requires a username and password.");
+            }
+
+            const credentials = `${authConfig.username}:${authConfig.password}`;
+            const encodedCredentials = Buffer.from(credentials).toString("base64");
+
+            headers.set("Authorization", `Basic ${encodedCredentials}`);
         }
-
-        headers.set("Authorization", `Bearer ${authConfig.value}`);
-    } else if (authConfig.type === "basic") {
-        if (scheme.type !== "http" || scheme.scheme?.toLowerCase() !== "basic") {
-            throw new Error(
-                `Security scheme "${authConfig.schemeName}" is not a basic authentication scheme.`
-            );
-        }
-
-        if (url.protocol !== "https:") {
-            throw new Error("Basic authentication requires an HTTPS connection.");
-        }
-
-        if (!authConfig.username || !authConfig.password) {
-            throw new Error("Basic authenticatoon requires a username and password.");
-        }
-
-        const credentials = `${authConfig.username}:${authConfig.password}`;
-        const encodedCredentials = Buffer.from(credentials).toString("base64");
-
-        headers.set("Authorization", `Basic ${encodedCredentials}`);
     }
 }
 
@@ -387,7 +395,7 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
 
             const headers = applyHeaderParameters(node.data.parameterValues);
 
-            applyAuthentication(parsedUrl, headers, node.data.authConfig, node.data.apiEndpoint?.securitySchemes, node.data.apiEndpoint?.security);
+            applyAuthentication(parsedUrl, headers, node.data.authConfigs, node.data.apiEndpoint?.securitySchemes, node.data.apiEndpoint?.security);
 
             if (!headers.has("Content-Type")) {
                 headers.set("Content-Type", "application/json");
