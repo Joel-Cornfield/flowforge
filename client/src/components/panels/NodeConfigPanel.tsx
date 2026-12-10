@@ -1,5 +1,5 @@
 import type { Node } from "@xyflow/react";
-import type { WorkflowNodeData, ApiParameterConfig, ApiParameterValue, ApiEndpointConfig } from "../nodes/WorkflowNodes";
+import type { WorkflowNodeData, ApiParameterConfig, ApiParameterValue, ApiEndpointConfig, ApiAuthConfig } from "../nodes/WorkflowNodes";
 
 type NodeConfigPanelProps = {
     node: Node<WorkflowNodeData> | null;
@@ -187,52 +187,66 @@ type SupportedSecurityScheme = {
     apiKeyName?: string;
 };
 
-function getSupportedSecuritySchemes(
+type SupportedSecurityRequirement = {
+    id: string;
+    schemes: SupportedSecurityScheme[];
+};
+
+function getSupportedSecurityRequirements(
     apiEndpoint: ApiEndpointConfig
-): SupportedSecurityScheme[] {
+): SupportedSecurityRequirement[] {
     const { security, securitySchemes } = apiEndpoint;
 
     if (!security || !securitySchemes) return [];
 
-    return security.flatMap<SupportedSecurityScheme>((requirement) => {
+    return security.flatMap((requirement, index) => {
         const schemeNames = Object.keys(requirement);
 
-        // A requirement with multiple schemes means AND, not OR.
-        // Haven't implemented AND support yet.
-        if (schemeNames.length !== 1) return [];
+        if (schemeNames.length === 0) return [];
 
-        const schemeName = schemeNames[0];
-        const scheme = securitySchemes[schemeName];
+        const schemes: SupportedSecurityScheme[] = [];
 
-        if (!scheme) return [];
+        for (const schemeName of schemeNames) {
+            const scheme = securitySchemes[schemeName];
 
-        if (scheme.type === "apiKey") {
-            return [{
-                name: schemeName,
-                type: "apiKey" as const,
-                apiKeyName:
-                    "name" in scheme && typeof scheme.name === "string"
-                        ? scheme.name
-                        : undefined,
-            }];
-        }
+            if (!scheme) return [];
 
-        if (
-            scheme.type === "http" &&
-            "scheme" in scheme &&
-            typeof scheme.scheme === "string"
-        ) {
-            const authType = scheme.scheme.toLowerCase();
-
-            if (authType === "bearer" || authType === "basic") {
-                return [{
+            if (scheme.type === "apiKey") {
+                schemes.push({
                     name: schemeName,
-                    type: authType as "bearer" | "basic",
-                }];
+                    type: "apiKey" as const,
+                    apiKeyName:
+                        "name" in scheme && typeof scheme.name === "string"
+                            ? scheme.name
+                            : undefined,
+                });
+                continue;
             }
+
+            if (
+                scheme.type === "http" &&
+                "scheme" in scheme &&
+                typeof scheme.scheme === "string"
+            ) {
+                const authType = scheme.scheme.toLowerCase();
+
+                if (authType === "bearer" || authType === "basic") {
+                    schemes.push({
+                        name: schemeName,
+                        type: authType as "bearer" | "basic",
+                    });
+                    continue;
+                }
+            }
+            
+            // Don't expose a requirement if any of its schemes are unsupported.
+            return [];
         }
 
-        return [];
+        return [{
+            id: String(index),
+            schemes,
+        }];
     });
 }
 
@@ -264,9 +278,19 @@ function NodeConfigPanel({
         });
     }
 
-    const securitySchemes = endpoint
-        ? getSupportedSecuritySchemes(endpoint)
+    const securityRequirements = endpoint
+        ? getSupportedSecurityRequirements(endpoint)
         : [];
+
+    const selectedRequirement = securityRequirements.find(
+        (requirement) =>
+            requirement.schemes.length === (data.authConfigs?.length ?? 0) &&
+            requirement.schemes.every((scheme) =>
+                data.authConfigs?.some(
+                    (config) => config.schemeName === scheme.name
+                )
+            )
+    );
 
     return (
         <aside className="config-panel">
@@ -494,144 +518,121 @@ function NodeConfigPanel({
                 <div className="config-section">
                     <h3>Authentication</h3>
   
-                    {securitySchemes.length > 0 ? (
+                    {securityRequirements.length > 0 ? (
                         <div className="config-subsection">
                             <div className="config-field">
                                 <label htmlFor="auth-scheme">Authentication Method</label>
 
                                 <select
                                     id="auth-scheme"
-                                    value={data.authConfig?.schemeName ?? ""}
+                                    value={selectedRequirement?.id ?? ""}
                                     onChange={(event) => {
-                                        const selected = securitySchemes.find(
-                                            (scheme) => scheme.name === event.target.value
+                                        const selected = securityRequirements.find(
+                                            (requirement) => requirement.id === event.target.value
                                         );
 
                                         if (!selected) return;
 
+                                        const existingConfigs = data.authConfigs ?? [];
+
                                         onUpdate(node.id, {
-                                            authConfig: {
-                                                type: selected.type,
-                                                schemeName: selected.name,
-                                            },
+                                            authConfigs: selected.schemes.map((scheme) => 
+                                                existingConfigs.find(
+                                                    (config) => config.schemeName === scheme.name
+                                                ) ?? {
+                                                    type: scheme.type,
+                                                    schemeName: scheme.name,
+                                                }
+                                            ),
                                         });
                                     }}
                                 >
-                                    {securitySchemes.map((scheme) => (
-                                        <option key={scheme.name} value={scheme.name}>
-                                            {scheme.name} ({scheme.type})
+                                    {securityRequirements.map((requirement) => (
+                                        <option key={requirement.id} value={requirement.id}>
+                                            {requirement.schemes.map((scheme) => scheme.name).join(" + ")}
                                         </option>
                                     ))}
                                 </select>
                             </div>
 
-                            {(() => {
-                                const selectedScheme = securitySchemes.find(
-                                    (scheme) => scheme.name === data.authConfig?.schemeName
+                            {selectedRequirement?.schemes.map((scheme) => {
+                                const authConfig = data.authConfigs?.find(
+                                    (config) => config.schemeName === scheme.name
                                 );
 
-                                if (!selectedScheme) return null;
+                                const updateAuthConfig = (
+                                    updates: Partial<ApiAuthConfig>
+                                ) => {
+                                    onUpdate(node.id, {
+                                        authConfigs: (data.authConfigs ?? []).map((config) =>
+                                            config.schemeName === scheme.name
+                                                ? { ...config, ...updates }
+                                                : config
+                                        ),
+                                    });
+                                };
 
-                                if (selectedScheme.type === "apiKey") {
-                                    return (
-                                        <div className="config-field">
-                                            <label htmlFor="api-key">
-                                                {selectedScheme.apiKeyName ?? selectedScheme.name}
-                                            </label>
-                                            <input
-                                                id="api-key"
-                                                type="password"
-                                                value={data.authConfig?.value ?? ""}
-                                                onChange={(event) =>
-                                                    onUpdate(node.id, {
-                                                        authConfig: {
-                                                            ...data.authConfig,
-                                                            type: "apiKey",
-                                                            schemeName: selectedScheme.name,
-                                                            value: event.target.value,
-                                                        },
-                                                    })
-                                                }
-                                                placeholder="Enter API key..."
-                                            />
-                                        </div>
-                                    );
-                                }
+                                return (
+                                    <div key={scheme.name} className="config-subsection">
+                                        <h4>{scheme.name}</h4>
 
-                                if (selectedScheme.type === "bearer") {
-                                    return (
-                                        <div className="config-field">
-                                            <label htmlFor="bearer-token">Bearer Token</label>
-                                            <input
-                                                id="bearer-token"
-                                                type="password"
-                                                value={data.authConfig?.value ?? ""}
-                                                onChange={(event) =>
-                                                    onUpdate(node.id, {
-                                                        authConfig: {
-                                                            ...data.authConfig,
-                                                            type: "bearer",
-                                                            schemeName: selectedScheme.name,
-                                                            value: event.target.value,
-                                                        },
-                                                    })
-                                                }
-                                                placeholder="Enter bearer token..."
-                                            />
-                                        </div>
-                                    );
-                                }
-
-                                if (selectedScheme.type === "basic") {
-                                    return (
-                                        <>
+                                        {scheme.type === "apiKey" && (
                                             <div className="config-field">
-                                                <label htmlFor="basic-username">Username</label>
+                                                <label>API Key</label>
                                                 <input
-                                                    id="basic-username"
-                                                    type="text"
-                                                    value={data.authConfig?.username ?? ""}
-                                                    onChange={(event) =>
-                                                        onUpdate(node.id, {
-                                                            authConfig: {
-                                                                ...data.authConfig,
-                                                                type: "basic",
-                                                                schemeName: selectedScheme.name,
-                                                                username: event.target.value,
-                                                                password: data.authConfig?.password ?? "",
-                                                            },
-                                                        })
-                                                    }
-                                                    placeholder="Enter username..."
-                                                />
-                                            </div>
-
-                                            <div className="config-field">
-                                                <label htmlFor="basic-password">Password</label>
-                                                <input
-                                                    id="basic-password"
                                                     type="password"
-                                                    value={data.authConfig?.password ?? ""}
+                                                    value={authConfig?.value ?? ""}
                                                     onChange={(event) =>
-                                                        onUpdate(node.id, {
-                                                            authConfig: {
-                                                                ...data.authConfig,
-                                                                type: "basic",
-                                                                schemeName: selectedScheme.name,
-                                                                username: data.authConfig?.username ?? "",
-                                                                password: event.target.value,
-                                                            },
-                                                        })
+                                                        updateAuthConfig({ value: event.target.value })
                                                     }
-                                                    placeholder="Enter password..."
+                                                    placeholder="Enter API key"
                                                 />
                                             </div>
-                                        </>
-                                    );
-                                }
+                                        )}
 
-                                return null;
-                            })()}
+                                        {scheme.type === "bearer" && (
+                                            <div className="config-field">
+                                                <label>Bearer Token</label>
+                                                <input
+                                                    type="password"
+                                                    value={authConfig?.value ?? ""}
+                                                    onChange={(event) =>
+                                                        updateAuthConfig({ value: event.target.value })
+                                                    }
+                                                    placeholder="Enter bearer token"
+                                                />
+                                            </div>
+                                        )}
+
+                                        {scheme.type === "basic" && (
+                                            <>
+                                                <div className="config-field">
+                                                    <label>Username</label>
+                                                    <input
+                                                        value={authConfig?.username ?? ""}
+                                                        onChange={(event) =>
+                                                            updateAuthConfig({ username: event.target.value })
+                                                        }
+                                                        placeholder="Enter username"
+                                                    />
+                                                </div>
+
+                                                <div className="config-field">
+                                                    <label>Password</label>
+                                                    <input
+                                                        type="password"
+                                                        value={authConfig?.password ?? ""}
+                                                        onChange={(event) =>
+                                                            updateAuthConfig({ password: event.target.value })
+                                                        }
+                                                        placeholder="Enter password"
+                                                    />
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                );
+                            })}
                         </div>
                     ) : (
                         <p className="config-help">
