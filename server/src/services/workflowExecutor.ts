@@ -13,6 +13,7 @@ interface WorkflowNode {
         authConfig?: ApiAuthConfig;
         apiEndpoint?: {
             parameters: ApiParameterConfig[];
+            security?: Array<Record<string, string[]>>;
             securitySchemes?: Record<string, ApiSecurityScheme>;
         };
     };
@@ -165,8 +166,28 @@ function applyAuthentication(
     headers: Headers,
     authConfig: WorkflowNode["data"]["authConfig"],
     securitySchemes: Record<string, ApiSecurityScheme> | undefined,
+    security: Array<Record<string, string[]>> | undefined,
 ): void {
     if (!authConfig) return;
+
+    if (!security || security.length === 0) {
+        throw new Error("This endpoint does not require authentication.");
+    }
+
+    const isAllowed = security.some(
+        (requirement) =>
+            Object.keys(requirement).length === 1 &&
+            Object.prototype.hasOwnProperty.call(
+                requirement,
+                authConfig.schemeName
+            )
+    );
+
+    if (!isAllowed) {
+        throw new Error(
+            `Security scheme "${authConfig.schemeName}" is not allowed for this endpoint.`
+        );
+    }
 
     const scheme = securitySchemes?.[authConfig.schemeName];
 
@@ -366,7 +387,7 @@ async function executeNode(node: WorkflowNode, previousOutput: unknown): Promise
 
             const headers = applyHeaderParameters(node.data.parameterValues);
 
-            applyAuthentication(parsedUrl, headers, node.data.authConfig, node.data.apiEndpoint?.securitySchemes);
+            applyAuthentication(parsedUrl, headers, node.data.authConfig, node.data.apiEndpoint?.securitySchemes, node.data.apiEndpoint?.security);
 
             if (!headers.has("Content-Type")) {
                 headers.set("Content-Type", "application/json");
