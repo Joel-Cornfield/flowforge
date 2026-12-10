@@ -58,7 +58,7 @@ export type WorkflowNodeData = {
     apiEndpoint?: ApiEndpointConfig;
     parameterValues?: ApiParameterValue[];
     requestBodyValue?: string;
-    authConfig?: ApiAuthConfig;
+    authConfigs?: ApiAuthConfig[];
 };
 
 export type ApiAuthConfig = {
