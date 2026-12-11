@@ -290,7 +290,7 @@ function NodeConfigPanel({
                     (config) => config.schemeName === scheme.name
                 )
             )
-    );
+    ) ?? securityRequirements[0]; // If no existing authentication configuration matches, the first available requirement is selected.
 
     return (
         <aside className="config-panel">
@@ -563,12 +563,27 @@ function NodeConfigPanel({
                                 const updateAuthConfig = (
                                     updates: Partial<ApiAuthConfig>
                                 ) => {
+                                    const currentConfigs = data.authConfigs ?? [];
+
+                                    const existingConfig = currentConfigs.find(
+                                        (config) => config.schemeName === scheme.name
+                                    );
+
                                     onUpdate(node.id, {
-                                        authConfigs: (data.authConfigs ?? []).map((config) =>
-                                            config.schemeName === scheme.name
-                                                ? { ...config, ...updates }
-                                                : config
-                                        ),
+                                        authConfigs: existingConfig
+                                            ? currentConfigs.map((config) => // Config exists: Updates the matching authentication configuration.
+                                                config.schemeName === scheme.name
+                                                    ? { ...config, ...updates }
+                                                    : config
+                                            )
+                                            : [ // Config doesn't exist: Creates a new configuration and stores the value being typed.
+                                                ...currentConfigs,
+                                                {
+                                                    type: scheme.type,
+                                                    schemeName: scheme.name,
+                                                    ...updates,
+                                                },
+                                            ],
                                     });
                                 };
 
