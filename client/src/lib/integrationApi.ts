@@ -17,6 +17,23 @@ interface GetAPIResponse {
     api: ApiIntegration;
 }
 
+interface CreateAPIResponse {
+    api: ApiIntegration;
+    endpoints: ApiEndpoint[];
+}
+
+export interface ApiEndpoint {
+    method: string;
+    path: string;
+    summary: string;
+    operationId?: string;
+    parameters?: unknown[];
+    requestBody?: unknown;
+    responses?: unknown;
+    security?: Record<string, string[]>[];
+    securitySchemes?: Record<string, unknown>;
+}
+
 export async function getAPIs(): Promise<ApiIntegration[]> {
     const data = await request<GetAPIsResponse>("/integrations");
     return data.apis;
@@ -27,14 +44,17 @@ export async function getAPI(id: string): Promise<ApiIntegration> {
 
     return data.api;
 }
-/*
-export async function saveAPI(data: ApiIntegration): Promise<> {
-    return request<>("/integrations", {
+
+export async function saveAPI(name: string, specification: Record<string, unknown>): Promise<CreateAPIResponse> {
+    return request<CreateAPIResponse>(`/integrations`, {
         method: "POST",
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+            name,
+            specification,
+        }),
     });
 }
-*/
+
 export async function deleteAPI(id: string): Promise<void> {
     return request<void>(`/integrations/${id}`, {
         method: "DELETE",
