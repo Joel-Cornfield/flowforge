@@ -1015,3 +1015,180 @@ button {
 
 .required-marker { color: #dc2626; }
 .required-badge  { color: #dc2626; font-weight: 600; }
+
+
+/* Integrations page */
+
+.integrations-page {
+    min-height: 100%;
+    padding: 36px;
+    overflow-y: auto;
+    background: #0b0d12;
+}
+
+.integrations-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 30px;
+}
+
+.integrations-header h1 {
+    margin: 0 0 8px;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+.integrations-header p {
+    margin: 0;
+    color: #9298a8;
+    font-size: 13px;
+}
+
+/* Add integration form */
+
+.integration-form {
+    max-width: 850px;
+    margin-bottom: 32px;
+    padding: 26px;
+    border: 1px solid #303441;
+    border-radius: 12px;
+    background: #11131a;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+
+.integration-form-header {
+    margin-bottom: 26px;
+}
+
+.integration-form-header h2 {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 650;
+}
+
+.integration-form-header p {
+    margin: 0;
+    color: #9298a8;
+    font-size: 12px;
+}
+
+.integration-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-bottom: 22px;
+}
+
+.integration-form-field label {
+    color: #c5c9d4;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.integration-form-field input,
+.integration-form-field textarea {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #303441;
+    border-radius: 7px;
+    outline: none;
+    background: #171a23;
+    color: #e5e7eb;
+    font: inherit;
+    font-size: 12px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.integration-form-field input::placeholder,
+.integration-form-field textarea::placeholder {
+    color: #686e7e;
+}
+
+.integration-form-field input:focus,
+.integration-form-field textarea:focus {
+    border-color: #7c5cff;
+    box-shadow: 0 0 0 2px #7c5cff22;
+}
+
+.integration-form-field textarea {
+    min-height: 240px;
+    resize: vertical;
+    font-family: "SFMono-Regular", Consolas, monospace;
+    line-height: 1.6;
+}
+
+.form-hint {
+    color: #858b9b;
+    font-size: 11px;
+}
+
+.integration-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #252833;
+}
+
+.integration-form-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.form-error {
+    margin-bottom: 18px;
+    padding: 12px 14px;
+    border: 1px solid #7f3038;
+    border-radius: 7px;
+    background: #351b20;
+    color: #fca5a5;
+    font-size: 12px;
+}
+
+.form-success {
+    max-width: 850px;
+    margin-bottom: 18px;
+    padding: 12px 14px;
+    border: 1px solid #276749;
+    border-radius: 7px;
+    background: #142d23;
+    color: #86efac;
+    font-size: 12px;
+}
+
+.input-invalid {
+    border-color: #ef4444 !important;
+}
+
+.input-invalid:focus {
+    box-shadow: 0 0 0 2px rgb(239 68 68 / 15%);
+}
+
+.field-error {
+    color: #f87171;
+    font-size: 11px;
+}
+
+/* Integrations list */
+
+.integrations-content {
+    margin-top: 24px;
+}
+
+@media (max-width: 600px) {
+    .integrations-page {
+        padding: 20px;
+    }
+
+    .integrations-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .integration-form {
+        padding: 18px;
+    }
+}
