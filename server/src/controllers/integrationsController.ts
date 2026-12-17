@@ -3,31 +3,7 @@ import SwaggerParser from "@apidevtools/swagger-parser";
 import { OpenAPIV3 } from "openapi-types";
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
-
-type HttpMethod =
-    | "GET"
-    | "POST"
-    | "PUT"
-    | "PATCH"
-    | "DELETE"
-    | "OPTIONS"
-    | "HEAD"
-    | "TRACE";
-
-interface ApiEndpoint {
-    method: HttpMethod;
-    path: string;
-    summary: string;
-    operationId?: string;
-    parameters?: unknown[];
-    requestBody?: unknown;
-    responses?: unknown;
-    security?: OpenAPIV3.SecurityRequirementObject[];
-    securitySchemes?: Record<
-        string,
-        OpenAPIV3.SecuritySchemeObject | OpenAPIV3.ReferenceObject
-    >;
-}
+import { HttpMethod, ApiEndpoint } from "../types/apiIntegration";
 
 // POST /api/integrations
 // Save an API
