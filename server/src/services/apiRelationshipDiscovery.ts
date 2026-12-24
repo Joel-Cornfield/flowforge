@@ -1,5 +1,6 @@
-import { json } from "zod";
+import { json, property } from "zod";
 import { ApiEndpoint } from "../types/apiIntegration";
+import { OpenAPIV3 } from "openapi-types";
 
 interface EndpointInput {
     name: string;
@@ -14,13 +15,26 @@ interface EndpointOutput {
     statusCode: string;
 }
 
-interface NormalisedEndpoint {
+export interface NormalisedEndpoint {
     method: string;
     path: string;
     operationId?: string;
     summary: string;
     inputs: EndpointInput[];
     outputs: EndpointOutput[];
+}
+
+interface EndpointRelationship {
+    sourceOperationId?: string;
+    targetOperationId?: string;
+
+    sourcePath: string;
+    targetPath: string;
+
+    outputName: string;
+    inputName: string;
+
+    confidence: number;
 }
 
 const PARAMETER_LOCATIONS = ["path", "query", "header", "cookie"] as const;
@@ -115,7 +129,92 @@ function extractBodyInputs(requestBody: unknown): EndpointInput[] {
     )
 }
 
-function extractResponseOutputs(responses: unknown): EndpointOutput[] {
+export function resolveSchemaReference(
+    schema: unknown,
+    specification: OpenAPIV3.Document
+): unknown {
+    if (!isRecord(schema)) return schema;
+    
+    if (typeof schema.$ref !== "string") return schema;
+
+    if (!schema.$ref.startsWith("#/components/schemas/")) return schema;
+
+    const schemaName = schema.$ref.split("/").pop();
+
+    if (!schemaName) return schema;
+
+    return specification.components?.schemas?.[schemaName] ?? schema;
+}
+
+function extractSchemaProperties(
+    schema: unknown,
+    statusCode: string,
+    specification: OpenAPIV3.Document,
+    parentPath?: string,
+    visitedRefs: Set<string> = new Set(),
+): EndpointOutput[] {
+    const currentVisitedRefs = new Set(visitedRefs);
+
+    if (isRecord(schema) && typeof schema.$ref === "string") {
+        if (currentVisitedRefs.has(schema.$ref)) {
+            return [];
+        }
+
+        currentVisitedRefs.add(schema.$ref);
+    }
+
+    const resolvedSchema = resolveSchemaReference(schema, specification);
+
+    if (!isRecord(resolvedSchema)) return [];
+
+    if (resolvedSchema.type === "object") {
+        if (isRecord(resolvedSchema.properties)) {
+            return Object.entries(resolvedSchema.properties).flatMap(
+                ([name, propertySchema]) => {
+                    const fullName = parentPath
+                        ? `${parentPath}.${name}`
+                        : name;
+
+                    const output: EndpointOutput = {
+                        name: fullName,
+                        schema: propertySchema,
+                        statusCode,
+                    };
+
+                    let recursiveOutput: EndpointOutput[] = [];
+
+                    if (isRecord(propertySchema)) {
+                        recursiveOutput = extractSchemaProperties(
+                            propertySchema,
+                            statusCode,
+                            specification,
+                            fullName,
+                            currentVisitedRefs
+                        );
+                    }
+
+                    return [output, ...recursiveOutput];
+                }
+            );
+        }
+    }
+
+    if (resolvedSchema.type === "array") {
+        if (isRecord(resolvedSchema.items)) {
+            return extractSchemaProperties(
+                resolvedSchema.items,
+                statusCode,
+                specification,
+                parentPath,
+                currentVisitedRefs
+            );
+        }
+    }
+
+    return [];
+}
+
+function extractResponseOutputs(responses: unknown, specification: OpenAPIV3.Document): EndpointOutput[] {
     if (!isRecord(responses)) {
         return [];
     }
@@ -139,19 +238,7 @@ function extractResponseOutputs(responses: unknown): EndpointOutput[] {
 
         const schema = mediaTypeObject.schema;
 
-        if (!isRecord(schema) || schema.type !== "object") continue;
-
-        const properties = schema.properties;
-    
-        if (!isRecord(properties)) continue;
-
-        const outputs = Object.entries(properties).map(
-            ([name, propertySchema]) => ({
-                name,
-                schema: propertySchema,
-                statusCode,
-            })
-        );
+        const outputs = extractSchemaProperties(schema, statusCode, specification);
 
         results.push(...outputs);
     }
@@ -160,7 +247,8 @@ function extractResponseOutputs(responses: unknown): EndpointOutput[] {
 }
 
 export function normaliseEndpoint(
-    endpoint: ApiEndpoint
+    endpoint: ApiEndpoint,
+    specification: OpenAPIV3.Document
 ): NormalisedEndpoint {
     return {
         method: endpoint.method,
@@ -171,6 +259,106 @@ export function normaliseEndpoint(
             ...extractInputs(endpoint.parameters ?? []),
             ...extractBodyInputs(endpoint.requestBody),
         ],
-        outputs: extractResponseOutputs(endpoint.responses),
+        outputs: extractResponseOutputs(endpoint.responses, specification),
     }
+}
+
+function normalisePropertyName(name: string): string {
+    return name.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+}
+
+function isGenericId(name: string): boolean {
+    return normalisePropertyName(name) === "id";
+}
+
+function isMatchingOutputToInput(
+    output: EndpointOutput,
+    input: EndpointInput
+): boolean {
+    const outputName = normalisePropertyName(output.name);
+    const inputName = normalisePropertyName(input.name);
+
+    return (
+        outputName === inputName ||
+        (isGenericId(outputName) && inputName.endsWith("id")) ||
+        (isGenericId(inputName) && outputName.endsWith("id"))
+    );
+}
+
+function calculateMatchConfidence(
+    output: EndpointOutput,
+    input: EndpointInput
+): number {
+    const outputName = normalisePropertyName(output.name);
+    const inputName = normalisePropertyName(input.name);
+
+    if (outputName === inputName) return 0.95;
+    if ((isGenericId(outputName) && inputName.endsWith("id")) || (isGenericId(inputName) && outputName.endsWith("id"))) return 0.7;
+    
+    return 0;
+}
+
+function getSchemaType(schema: unknown): string | undefined {
+    if (!isRecord(schema)) return undefined;
+
+    if (typeof schema.type === "string") return schema.type;
+
+    return undefined;
+}
+
+function areSchemaTypesCompatible(
+    output: EndpointOutput,
+    input: EndpointInput
+): boolean {
+    const outputType = getSchemaType(output.schema);
+    const inputType = getSchemaType(input.schema);
+
+    if (!outputType || !inputType) return true;
+
+    if (outputType === "integer" && inputType === "number") return true;
+
+    if (outputType === "number" && inputType === "integer") return false;
+
+    return outputType === inputType;
+}
+
+export function discoverRelationshipsBetweenEndpoints(
+    source: NormalisedEndpoint, // the endpoint that produces data (its outputs).
+    target: NormalisedEndpoint // the endpoint that might consume that data (its inputs).
+): EndpointRelationship[] {
+    const matches: EndpointRelationship[] = [];
+
+    for (const output of source.outputs) {
+        for (const input of target.inputs) {
+            if (isMatchingOutputToInput(output, input) && areSchemaTypesCompatible(output, input)) {
+                matches.push({
+                    sourceOperationId: source.operationId,
+                    targetOperationId: target.operationId,
+                    sourcePath: source.path,
+                    targetPath: target.path,
+                    outputName: output.name,
+                    inputName: input.name,
+                    confidence: calculateMatchConfidence(output, input),
+                });
+            }
+        }
+    }
+
+    return matches;
+}
+
+export function discoverAllRelationships(
+    endpoints: NormalisedEndpoint[]
+): EndpointRelationship[] {
+    const relationships: EndpointRelationship[] = [];
+
+    for (const source of endpoints) { 
+        for (const target of endpoints) {
+            const matches = discoverRelationshipsBetweenEndpoints(source, target)
+
+            relationships.push(...matches);
+        }
+    }
+    
+    return relationships;
 }
