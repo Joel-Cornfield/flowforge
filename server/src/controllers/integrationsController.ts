@@ -4,6 +4,10 @@ import { OpenAPIV3 } from "openapi-types";
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { HttpMethod, ApiEndpoint } from "../types/apiIntegration";
+import {
+    normaliseEndpoint,
+    discoverAllRelationships,
+} from "../services/apiRelationshipDiscovery";
 
 // POST /api/integrations
 // Save an API
@@ -163,6 +167,82 @@ export const deleteAPI = async (
         });
 
         return res.status(204).send();
+    } catch (error) {
+        next(error);
+    }
+}
+
+// GET /api/integrations/:id/discovery
+// Discover relationships between API endpoints
+export const discoverAPI = async (
+    req: Request<{ id: string }>,
+    res: Response,
+    next: NextFunction,
+) => {
+    try {
+        const api = await prisma.apiIntegration.findUnique({
+            where: {
+                id: req.params.id,
+            },
+        });
+
+        if (!api) {
+            return res.status(404).json({
+                error: "API integration not found."
+            });
+        }
+
+        const specification = api.specification as unknown as OpenAPIV3.Document;
+
+        const endpoints: ApiEndpoint[] = [];
+
+        const HTTP_METHODS = [
+            "get",
+            "put",
+            "post",
+            "delete",
+            "options",
+            "head",
+            "patch",
+            "trace",
+        ] as const;
+
+        if (specification.paths) {
+            for (const [path, pathItem] of Object.entries(specification.paths)) {
+                if (!pathItem) continue;
+
+                for (const method of HTTP_METHODS) {
+                    const operation = pathItem[method];
+
+                    if (!operation) continue;
+
+                    endpoints.push({
+                        method: method.toUpperCase() as HttpMethod,
+                        path,
+                        summary: operation.summary ?? "No summary provided",
+                        operationId: operation.operationId,
+                        parameters: [
+                            ...(pathItem.parameters ?? []),
+                            ...(operation.parameters ?? [])
+                        ],
+                        requestBody: operation.requestBody,
+                        responses: operation.responses,
+                        security: operation.security ?? specification.security,
+                        securitySchemes: specification.components?.securitySchemes,
+                    });
+                }
+            }   
+        }
+
+        // Normalise each endpoint
+        const normalisedEndpoints = endpoints.map((endpoint) => normaliseEndpoint(endpoint, specification));
+
+        const relationships = discoverAllRelationships(normalisedEndpoints);
+
+        return res.status(200).json({
+            endpoints: normalisedEndpoints,
+            relationships
+        });
     } catch (error) {
         next(error);
     }
