@@ -1,18 +1,18 @@
-import { json, property } from "zod";
 import { ApiEndpoint } from "../types/apiIntegration";
 import { OpenAPIV3 } from "openapi-types";
 
-interface EndpointInput {
+export interface EndpointInput {
     name: string;
     location: "path" | "query" | "header" | "cookie" | "body";
     required: boolean;
     schema?: unknown;
 }
 
-interface EndpointOutput {
+export interface EndpointOutput {
     name: string;
     schema?: unknown;
     statusCode: string;
+    resourceName?: string;
 }
 
 export interface NormalisedEndpoint {
@@ -24,17 +24,34 @@ export interface NormalisedEndpoint {
     outputs: EndpointOutput[];
 }
 
-interface EndpointRelationship {
+export interface EndpointRelationship {
+    id: string;
+
+    sourceEndpointId: string;
+    targetEndpointId: string;
+
     sourceOperationId?: string;
     targetOperationId?: string;
+
+    sourceMethod: string;
+    targetMethod: string;
 
     sourcePath: string;
     targetPath: string;
 
     outputName: string;
+    outputStatusCode: string;
+
     inputName: string;
+    inputLocation: EndpointInput["location"];
+    inputRequired: boolean;
 
     confidence: number;
+}
+
+function getEndpointId(endpoint: NormalisedEndpoint): string {
+    return endpoint.operationId ??
+        `${endpoint.method.toUpperCase()}:${endpoint.path}`;
 }
 
 const PARAMETER_LOCATIONS = ["path", "query", "header", "cookie"] as const;
@@ -152,8 +169,10 @@ function extractSchemaProperties(
     specification: OpenAPIV3.Document,
     parentPath?: string,
     visitedRefs: Set<string> = new Set(),
+    resourceName?: string,
 ): EndpointOutput[] {
     const currentVisitedRefs = new Set(visitedRefs);
+    let resName: string | undefined = resourceName || undefined;
 
     if (isRecord(schema) && typeof schema.$ref === "string") {
         if (currentVisitedRefs.has(schema.$ref)) {
@@ -161,6 +180,10 @@ function extractSchemaProperties(
         }
 
         currentVisitedRefs.add(schema.$ref);
+
+        if (resName === undefined) {
+            resName = schema.$ref.split("/").pop();
+        }
     }
 
     const resolvedSchema = resolveSchemaReference(schema, specification);
@@ -179,6 +202,7 @@ function extractSchemaProperties(
                         name: fullName,
                         schema: propertySchema,
                         statusCode,
+                        resourceName: resName,
                     };
 
                     let recursiveOutput: EndpointOutput[] = [];
@@ -189,7 +213,8 @@ function extractSchemaProperties(
                             statusCode,
                             specification,
                             fullName,
-                            currentVisitedRefs
+                            currentVisitedRefs,
+                            resName,
                         );
                     }
 
@@ -206,7 +231,8 @@ function extractSchemaProperties(
                 statusCode,
                 specification,
                 parentPath,
-                currentVisitedRefs
+                currentVisitedRefs,
+                resName,
             );
         }
     }
@@ -267,19 +293,52 @@ function normalisePropertyName(name: string): string {
     return name.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
 }
 
+function normaliseResourceName(name: string): string {
+    const normalised = normalisePropertyName(name);
+
+    if (normalised.endsWith("ies")) {
+        return normalised.slice(0, -3) + "y";
+    }
+
+    // Handle common plural endings such as addresses, classes and boxes.
+    if (/(sses|shes|ches|xes|zes)$/.test(normalised)) {
+        return normalised.slice(0, -2);
+    }
+
+    // Avoid removing the s from singular words like status and analysis.
+    if (
+        normalised.endsWith("s") &&
+        !/(ss|us|is)$/.test(normalised)
+    ) {
+        return normalised.slice(0, -1);
+    }
+
+    return normalised;
+}
+
 function isGenericId(name: string): boolean {
     return normalisePropertyName(name) === "id";
 }
 
-function isMatchingOutputToInput(
+export function isMatchingOutputToInput(
     output: EndpointOutput,
     input: EndpointInput
 ): boolean {
     const outputName = normalisePropertyName(output.name);
     const inputName = normalisePropertyName(input.name);
 
+    // Exact property name match
+    if (outputName === inputName) return true;
+
+    // Resource-aware ID matching
+    if (isGenericId(outputName) && output.resourceName) {
+        const resourceName = normaliseResourceName(output.resourceName);
+
+        return inputName === `${resourceName}id`;
+    }
+
+    // Fall back to generic ID matching
     return (
-        outputName === inputName ||
         (isGenericId(outputName) && inputName.endsWith("id")) ||
         (isGenericId(inputName) && outputName.endsWith("id"))
     );
@@ -292,9 +351,28 @@ function calculateMatchConfidence(
     const outputName = normalisePropertyName(output.name);
     const inputName = normalisePropertyName(input.name);
 
-    if (outputName === inputName) return 0.95;
-    if ((isGenericId(outputName) && inputName.endsWith("id")) || (isGenericId(inputName) && outputName.endsWith("id"))) return 0.7;
-    
+    // Exact property name match.
+    if (outputName === inputName) {
+        return 0.95;
+    }
+
+    // Resource-aware ID match.
+    if (isGenericId(outputName) && output.resourceName) {
+        const resourceName = normaliseResourceName(output.resourceName);
+
+        if (inputName === `${resourceName}id`) {
+            return 0.9;
+        }
+    }
+
+    // Generic ID fallback.
+    if (
+        (isGenericId(outputName) && inputName.endsWith("id")) ||
+        (isGenericId(inputName) && outputName.endsWith("id"))
+    ) {
+        return 0.7;
+    }
+
     return 0;
 }
 
@@ -327,20 +405,61 @@ export function discoverRelationshipsBetweenEndpoints(
     target: NormalisedEndpoint // the endpoint that might consume that data (its inputs).
 ): EndpointRelationship[] {
     const matches: EndpointRelationship[] = [];
+    const seenRelationships = new Set<string>();
+
+    const sourceEndpointId = getEndpointId(source);
+    const targetEndpointId = getEndpointId(target);
 
     for (const output of source.outputs) {
         for (const input of target.inputs) {
-            if (isMatchingOutputToInput(output, input) && areSchemaTypesCompatible(output, input)) {
-                matches.push({
-                    sourceOperationId: source.operationId,
-                    targetOperationId: target.operationId,
-                    sourcePath: source.path,
-                    targetPath: target.path,
-                    outputName: output.name,
-                    inputName: input.name,
-                    confidence: calculateMatchConfidence(output, input),
-                });
+            if (
+                !isMatchingOutputToInput(output, input) ||
+                !areSchemaTypesCompatible(output, input)
+            ) {
+                continue;
             }
+
+            // Build a unique key for this relationship.
+            const relationshipKey = [
+                sourceEndpointId,
+                targetEndpointId,
+                output.statusCode,
+                output.name,
+                input.location,
+                input.name,
+            ].join("|");
+
+            // Prevent duplicate relationships.
+            if (seenRelationships.has(relationshipKey)) {
+                continue;
+            }
+
+            seenRelationships.add(relationshipKey);
+
+            matches.push({
+                id: relationshipKey,
+
+                sourceEndpointId,
+                targetEndpointId,
+
+                sourceOperationId: source.operationId,
+                targetOperationId: target.operationId,
+
+                sourceMethod: source.method,
+                targetMethod: target.method,
+
+                sourcePath: source.path,
+                targetPath: target.path,
+
+                outputName: output.name,
+                outputStatusCode: output.statusCode,
+
+                inputName: input.name,
+                inputLocation: input.location,
+                inputRequired: input.required,
+
+                confidence: calculateMatchConfidence(output, input),
+            });
         }
     }
 
@@ -352,13 +471,21 @@ export function discoverAllRelationships(
 ): EndpointRelationship[] {
     const relationships: EndpointRelationship[] = [];
 
-    for (const source of endpoints) { 
+    for (const source of endpoints) {
         for (const target of endpoints) {
-            const matches = discoverRelationshipsBetweenEndpoints(source, target)
+            // Don't compare an endpoint against itself.
+            if (getEndpointId(source) === getEndpointId(target)) {
+                continue;
+            }
+
+            const matches = discoverRelationshipsBetweenEndpoints(
+                source,
+                target
+            );
 
             relationships.push(...matches);
         }
     }
-    
+
     return relationships;
 }
